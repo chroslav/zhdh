@@ -1,0 +1,18 @@
+{
+  "id": "./farm.html",
+  "name": "Моя ферма",
+  "short_name": "Ферма",
+  "description": "2D-игра про ферму: рубите деревья, улучшайте ферму, разводите животных и торгуйте продукцией.",
+  "lang": "ru",
+  "start_url": "./farm.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#2b3a2b",
+  "theme_color": "#2b3a2b",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

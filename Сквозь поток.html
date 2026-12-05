@@ -1,0 +1,490 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Сквозь поток</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&family=Russo+One&display=swap">
+<style>
+  /* Layout: one-screen night highway; stats on top, road in the middle, thumb controls below. */
+  :root {
+    --bg: #0b0d12;
+    --panel: #12151c;
+    --asphalt: #171a21;
+    --paint: #e8e2cc;
+    --amber: #ffa62b;
+    --signal: #ff4d3d;
+    --fg: #e9e6dc;
+    --muted: #8d93a0;
+    --line: #262b37;
+    --display: 'Russo One', 'Arial Narrow', Impact, sans-serif;
+    --body: 'Golos Text', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    color-scheme: dark;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--body);
+    padding-block: 12px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex;
+    justify-content: center;
+    overflow-x: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app {
+    width: min(100%, 420px, calc((100vh - 220px) * 0.643));
+    min-width: 240px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .stat span { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .stat b { font-family: var(--display); font-weight: 400; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat:nth-child(2) { text-align: center; }
+  .stat:nth-child(3) { text-align: right; }
+
+  .road {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 360 / 560;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: var(--asphalt);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .road canvas { display: block; width: 100%; height: 100%; }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start;
+    gap: 10px;
+    padding: 24px;
+    background: linear-gradient(to bottom, rgba(8,10,14,.25), rgba(8,10,14,.88) 70%);
+  }
+  .overlay[hidden] { display: none; }
+  .kicker { margin: 0; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--amber); }
+  .overlay h1 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 42px; line-height: 1.05; text-transform: uppercase; text-wrap: balance; }
+  .overlay p.text { margin: 0; max-width: 28ch; line-height: 1.45; color: #c9c6bb; text-wrap: pretty; }
+  .go {
+    margin-top: 6px;
+    background: var(--amber); color: #1a1205; border: 0; border-radius: 10px;
+    padding: 14px 28px; font: 400 18px var(--display); text-transform: uppercase; letter-spacing: .04em; cursor: pointer;
+  }
+  .go:hover { filter: brightness(1.08); }
+  :focus-visible { outline: 2px solid var(--paint); outline-offset: 3px; }
+
+  .ctl { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.4fr; gap: 8px; }
+  .ctl button {
+    height: 52px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--fg);
+    font: 600 14px var(--body);
+    display: grid; place-items: center; cursor: pointer;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .ctl button.on { background: var(--amber); border-color: var(--amber); color: #1a1205; }
+  .hint { margin: 0; font-size: 12px; color: var(--muted); text-align: center; }
+  @media (hover: none) {
+    .hint { display: none; }
+    .app { width: min(100%, 420px, calc((100dvh - 190px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 0.643)); }
+    .ctl button { height: 64px; font-size: 15px; }
+    .overlay h1 { font-size: 36px; }
+  }
+</style>
+
+<main class="app">
+  <div class="stats">
+    <div class="stat"><span>Очки</span><b id="score">0</b></div>
+    <div class="stat"><span>Скорость, км/ч</span><b id="speed">0</b></div>
+    <div class="stat"><span>Рекорд</span><b id="best">0</b></div>
+  </div>
+
+  <div class="road">
+    <canvas id="game" aria-label="Игровое поле: машина едет по трассе среди потока машин"></canvas>
+    <div class="overlay" id="ov">
+      <p class="kicker" id="ovKicker">Ночная трасса</p>
+      <h1 id="ovTitle">Сквозь поток</h1>
+      <p class="text" id="ovText">Проскакивай между машинами. Чем ближе проедешь, тем больше очков.</p>
+      <button class="go" id="ovBtn" type="button">Поехали</button>
+    </div>
+  </div>
+
+  <div class="ctl">
+    <button type="button" data-k="left" aria-label="Влево"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" data-k="down">Тормоз</button>
+    <button type="button" data-k="up">Газ</button>
+    <button type="button" data-k="right" aria-label="Вправо"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+  <p class="hint">← → руль · ↑ газ · ↓ тормоз · пробел старт · P пауза</p>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('game'), ctx = cv.getContext('2d');
+  const W = 360, H = 560, L = 30, R = 330, LANES = 4, LW = (R - L) / LANES;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = W * dpr; cv.height = H * dpr;
+
+  const KEY = 'skvoz-potok-best';
+  const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let best = 0;
+  try { best = +localStorage.getItem(KEY) || 0; } catch (e) {}
+
+  const C = { paint: '#e8e2cc', amber: '#ffa62b', signal: '#ff4d3d', asphalt: '#171a21', ground: '#0d1015' };
+  const LANE_V = [95, 108, 121, 134];
+  const COLORS = ['#4f7cac', '#7a8b99', '#3f9c8f', '#a0a6b0', '#6c5ba7', '#8a4f5f', '#c9c3b0'];
+  const TYPES = [
+    { kind: 'car', w: 34, h: 64, p: 0.70 },
+    { kind: 'van', w: 38, h: 78, p: 0.15 },
+    { kind: 'truck', w: 42, h: 120, p: 0.15 }
+  ];
+
+  const keys = { left: false, right: false, up: false, down: false };
+  const touch = { left: false, right: false, up: false, down: false };
+  const inp = k => keys[k] || touch[k];
+
+  const P = { x: W / 2, y: H - 120, w: 34, h: 64, vx: 0 };
+  let state = 'ready';            // ready | play | pause | over
+  let cars = [], parts = [], pops = [];
+  let time = 0, dist = 0, bonus = 0, speed = 170, spawnT = 0, combo = 0, lastNear = -99, shake = 0, crashedWith = null;
+  const streaks = Array.from({ length: 18 }, () => ({ x: Math.random() * W, y: Math.random() * H, l: 30 + Math.random() * 60 }));
+
+  const scoreEl = $('score'), speedEl = $('speed'), bestEl = $('best');
+  const ov = $('ov'), ovKicker = $('ovKicker'), ovTitle = $('ovTitle'), ovText = $('ovText'), ovBtn = $('ovBtn');
+
+  const laneX = i => L + LW * (i + 0.5);
+  const score = () => Math.floor(dist / 14) + bonus;
+
+  function reset() {
+    cars = []; parts = []; pops = [];
+    time = 0; dist = 0; bonus = 0; speed = 190; spawnT = 90; combo = 0; lastNear = -99; shake = 0; crashedWith = null;
+    P.x = W / 2; P.vx = 0;
+  }
+  function showOverlay(kicker, title, text, btn) {
+    ovKicker.textContent = kicker; ovTitle.textContent = title; ovText.textContent = text; ovBtn.textContent = btn;
+    ov.hidden = false;
+    ovBtn.focus({ preventScroll: true });
+  }
+  function start() { reset(); state = 'play'; ov.hidden = true; }
+  function pause() { if (state === 'play') { state = 'pause'; showOverlay('Пауза', 'Стоп', 'Машины ждут. Продолжай, когда будешь готов.', 'Продолжить'); } }
+  function resume() { if (state === 'pause') { state = 'play'; ov.hidden = true; } }
+  function onAction() { if (state === 'pause') resume(); else start(); }
+
+  function pickType() {
+    let r = Math.random(), acc = 0;
+    for (const t of TYPES) { acc += t.p; if (r < acc) return t; }
+    return TYPES[0];
+  }
+
+  function trySpawn() {
+    const lane = Math.floor(Math.random() * LANES);
+    const t = pickType();
+    for (const c of cars) if (c.lane === lane && c.y - c.h / 2 < 150) return false;
+    const busy = new Set([lane]);
+    for (const c of cars) if (c.y - c.h / 2 < 280) busy.add(c.lane);
+    if (busy.size >= LANES) return false;
+    cars.push({
+      lane, x: laneX(lane), y: -t.h / 2 - 10, w: t.w, h: t.h, kind: t.kind, v: LANE_V[lane],
+      col: COLORS[Math.floor(Math.random() * COLORS.length)], done: false, minGap: undefined
+    });
+    return true;
+  }
+
+  function hit(c) {
+    return Math.abs(c.x - P.x) < (c.w * 0.85 + P.w * 0.8) / 2 && Math.abs(c.y - P.y) < (c.h * 0.92 + P.h * 0.9) / 2;
+  }
+
+  function addPop(text, x, y, col) { pops.push({ text, x, y, t: 0, col: col || C.amber }); }
+
+  function nearMiss() {
+    combo = (time - lastNear < 2.5) ? combo + 1 : 1;
+    lastNear = time;
+    const pts = 50 * combo;
+    bonus += pts;
+    addPop(combo > 1 ? `Впритык +${pts}  ×${combo}` : `Впритык +${pts}`, P.x, P.y - 54);
+  }
+
+  function crash(c) {
+    state = 'over';
+    crashedWith = c;
+    if (!reduce) shake = 1;
+    try { if (navigator.vibrate) navigator.vibrate(120); } catch (e) {}
+    const cx = (c.x + P.x) / 2, cy = (c.y + P.y) / 2;
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 260;
+      parts.push({ x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0, max: 0.5 + Math.random() * 0.8,
+        c: ['#ffa62b', '#fff1c4', '#ff4d3d'][i % 3], s: 1.5 + Math.random() * 2.5 });
+    }
+    const sc = score();
+    const isRecord = sc > best;
+    if (isRecord) { best = sc; try { localStorage.setItem(KEY, String(best)); } catch (e) {} }
+    setTimeout(() => {
+      if (state === 'over') showOverlay('Авария', `${sc} очков`, isRecord ? 'Новый рекорд! Попробуй побить его ещё раз.' : `Рекорд: ${best}. Попробуешь ещё?`, 'Ещё раз');
+    }, 750);
+  }
+
+  function updateWorld(dt, live) {
+    const diff = Math.min(time / 100, 1);
+    let want = live ? Math.max(150, 200 + diff * 220 + (inp('up') ? 110 : 0) - (inp('down') ? 50 : 0)) : 170;
+    speed += (want - speed) * Math.min(1, dt * 3);
+    dist += speed * dt;
+
+    if (live) {
+      if (drag && drag.tx !== undefined) {
+        P.vx = Math.max(-330, Math.min(330, (drag.tx - P.x) * 14));
+      } else {
+        const dir = (inp('right') ? 1 : 0) - (inp('left') ? 1 : 0);
+        P.vx += (dir * 250 - P.vx) * Math.min(1, dt * 9);
+      }
+      P.x += P.vx * dt;
+      const m = P.w / 2 + 5;
+      if (P.x < L + m) { P.x = L + m; P.vx = 0; }
+      if (P.x > R - m) { P.x = R - m; P.vx = 0; }
+    }
+
+    spawnT -= speed * dt;
+    if (spawnT <= 0) {
+      trySpawn();
+      if (diff > 0.3 && Math.random() < diff * 0.55) trySpawn();
+      spawnT = (70 + Math.random() * 80) * (1 - diff * 0.45);
+    }
+
+    const py = P.y, ph = P.h;
+    for (const c of cars) {
+      c.y += (speed - c.v) * dt;
+      if (!live || state !== 'play') continue;
+      const vOver = c.y + c.h / 2 > py - ph / 2 && c.y - c.h / 2 < py + ph / 2;
+      if (vOver) {
+        const gap = Math.abs(c.x - P.x) - (c.w + P.w) / 2;
+        c.minGap = c.minGap === undefined ? gap : Math.min(c.minGap, gap);
+        if (hit(c)) { crash(c); return; }
+      } else if (c.minGap !== undefined && !c.done && c.y - c.h / 2 > py + ph / 2) {
+        c.done = true;
+        if (c.minGap < 14) nearMiss();
+      }
+    }
+    cars = cars.filter(c => c.y < H + c.h);
+
+    for (const s of streaks) { s.y += speed * 1.5 * dt; if (s.y > H + s.l) { s.y = -s.l; s.x = Math.random() * W; } }
+  }
+
+  function updateFx(dt) {
+    for (const p of parts) { p.life += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.98; p.vy *= 0.98; }
+    parts = parts.filter(p => p.life < p.max);
+    for (const q of pops) { q.t += dt; q.y -= 28 * dt; }
+    pops = pops.filter(q => q.t < 1.2);
+    shake = Math.max(0, shake - dt * 2.2);
+  }
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawCar(x, y, w, h, col, kind, o) {
+    o = o || {};
+    ctx.save();
+    ctx.translate(x, y);
+    if (o.tilt) ctx.rotate(o.tilt);
+    ctx.fillStyle = 'rgba(0,0,0,.38)';
+    rr(-w / 2 + 3, -h / 2 + 5, w, h, 7); ctx.fill();
+
+    if (kind === 'truck') {
+      const cab = 32;
+      ctx.fillStyle = '#c8cdd6';
+      rr(-w / 2, -h / 2 + cab + 3, w, h - cab - 3, 3); ctx.fill();
+      ctx.strokeStyle = 'rgba(20,24,32,.35)'; ctx.lineWidth = 1;
+      for (let yy = -h / 2 + cab + 14; yy < h / 2 - 6; yy += 14) { ctx.beginPath(); ctx.moveTo(-w / 2 + 3, yy); ctx.lineTo(w / 2 - 3, yy); ctx.stroke(); }
+      ctx.fillStyle = col;
+      rr(-w / 2 + 2, -h / 2, w - 4, cab, 6); ctx.fill();
+      ctx.fillStyle = 'rgba(10,14,20,.85)';
+      rr(-w / 2 + 6, -h / 2 + 5, w - 12, 10, 2); ctx.fill();
+    } else {
+      ctx.fillStyle = col;
+      rr(-w / 2, -h / 2, w, h, 8); ctx.fill();
+      ctx.fillStyle = 'rgba(10,14,20,.85)';
+      rr(-w / 2 + 5, -h / 2 + h * 0.2, w - 10, h * 0.16, 3); ctx.fill();
+      rr(-w / 2 + 5, -h / 2 + h * (kind === 'van' ? 0.8 : 0.66), w - 10, h * 0.1, 3); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.13)';
+      rr(-w / 2 + 4, -h / 2 + h * 0.38, w - 8, h * (kind === 'van' ? 0.38 : 0.26), 4); ctx.fill();
+    }
+    // headlights
+    ctx.fillStyle = o.player ? '#fff6d8' : 'rgba(255,246,216,.75)';
+    ctx.fillRect(-w / 2 + 3, -h / 2 + 1, 7, 3);
+    ctx.fillRect(w / 2 - 10, -h / 2 + 1, 7, 3);
+    // taillights
+    ctx.fillStyle = C.signal;
+    ctx.fillRect(-w / 2 + 3, h / 2 - 4, 8, 3);
+    ctx.fillRect(w / 2 - 11, h / 2 - 4, 8, 3);
+    ctx.fillStyle = 'rgba(255,77,61,.22)';
+    ctx.fillRect(-w / 2 - 1, h / 2 - 1, w + 2, 6);
+    ctx.restore();
+  }
+
+  function drawRoad() {
+    ctx.fillStyle = C.ground; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = C.asphalt; ctx.fillRect(L, 0, R - L, H);
+
+    // rumble strips along the edges
+    const off = dist % 40;
+    for (let y = -40 + off; y < H; y += 40) {
+      ctx.fillStyle = '#b8402f'; ctx.fillRect(L - 7, y, 5, 20); ctx.fillRect(R + 2, y, 5, 20);
+      ctx.fillStyle = '#d9d4c0'; ctx.fillRect(L - 7, y + 20, 5, 20); ctx.fillRect(R + 2, y + 20, 5, 20);
+    }
+    // edge lines
+    ctx.fillStyle = C.paint;
+    ctx.fillRect(L - 1, 0, 3, H); ctx.fillRect(R - 2, 0, 3, H);
+    // lane dashes
+    const d = dist % 64;
+    ctx.fillStyle = 'rgba(232,226,204,.75)';
+    for (let i = 1; i < LANES; i++) {
+      const x = L + LW * i - 1.5;
+      for (let y = -64 + d; y < H; y += 64) ctx.fillRect(x, y, 3, 32);
+    }
+    // lamp posts with glow
+    const lo = dist % 180;
+    for (let y = -180 + lo; y < H + 20; y += 180) {
+      for (const lx of [13, W - 13]) {
+        const g = ctx.createRadialGradient(lx, y, 0, lx, y, 46);
+        g.addColorStop(0, 'rgba(255,166,43,.30)'); g.addColorStop(1, 'rgba(255,166,43,0)');
+        ctx.fillStyle = g; ctx.fillRect(lx - 46, y - 46, 92, 92);
+        ctx.fillStyle = C.amber; ctx.fillRect(lx - 3, y - 3, 6, 6);
+      }
+    }
+  }
+
+  function drawFrame() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * 10 * shake, (Math.random() - 0.5) * 10 * shake);
+    drawRoad();
+
+    // speed streaks
+    if (speed > 300) {
+      ctx.strokeStyle = `rgba(232,226,204,${Math.min(0.22, (speed - 300) / 700)})`;
+      ctx.lineWidth = 1;
+      for (const s of streaks) { ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x, s.y - s.l); ctx.stroke(); }
+    }
+
+    // headlight cone
+    const hy = P.y - P.h / 2;
+    const cone = ctx.createLinearGradient(0, hy, 0, hy - 230);
+    cone.addColorStop(0, 'rgba(255,240,200,.26)'); cone.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.fillStyle = cone;
+    ctx.beginPath(); ctx.moveTo(P.x - 14, hy); ctx.lineTo(P.x - 70, hy - 230); ctx.lineTo(P.x + 70, hy - 230); ctx.lineTo(P.x + 14, hy); ctx.closePath(); ctx.fill();
+
+    for (const c of cars) drawCar(c.x, c.y, c.w, c.h, c.col, c.kind);
+    drawCar(P.x, P.y, P.w, P.h, C.amber, 'car', { player: true, tilt: P.vx / 250 * 0.12 });
+
+    for (const p of parts) {
+      ctx.globalAlpha = 1 - p.life / p.max; ctx.fillStyle = p.c;
+      ctx.fillRect(p.x, p.y, p.s, p.s);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.font = '16px "Russo One", Impact, sans-serif';
+    ctx.textAlign = 'center';
+    for (const q of pops) {
+      ctx.globalAlpha = Math.max(0, 1 - q.t / 1.2);
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(q.text, q.x + 1, q.y + 1);
+      ctx.fillStyle = q.col; ctx.fillText(q.text, q.x, q.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // vignette
+    const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, H * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.45)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  }
+
+  let shown = { s: -1, v: -1, b: -1 };
+  function hud() {
+    const s = state === 'ready' ? 0 : score();
+    const v = Math.round(speed * 0.5);
+    if (s !== shown.s) { scoreEl.textContent = s; shown.s = s; }
+    if (v !== shown.v) { speedEl.textContent = v; shown.v = v; }
+    if (best !== shown.b) { bestEl.textContent = best; shown.b = best; }
+  }
+
+  let last = performance.now();
+  function frame(t) {
+    const dt = Math.min((t - last) / 1000, 0.05);
+    last = t;
+    if (state === 'play') { time += dt; updateWorld(dt, true); }
+    else if (state === 'ready') updateWorld(dt, false);
+    updateFx(dt);
+    drawFrame();
+    hud();
+    requestAnimationFrame(frame);
+  }
+
+  // input
+  const MAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down' };
+  addEventListener('keydown', e => {
+    if (MAP[e.code]) { keys[MAP[e.code]] = true; e.preventDefault(); return; }
+    if (e.code === 'KeyP' || e.code === 'Escape') { state === 'pause' ? resume() : pause(); return; }
+    if ((e.code === 'Space' || e.code === 'Enter') && !(e.target && e.target.tagName === 'BUTTON')) {
+      e.preventDefault();
+      if (state !== 'play') onAction();
+    }
+  });
+  addEventListener('keyup', e => { if (MAP[e.code]) keys[MAP[e.code]] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; for (const k in touch) touch[k] = false; pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  document.querySelectorAll('.ctl button').forEach(b => {
+    const k = b.dataset.k;
+    const on = e => { e.preventDefault(); touch[k] = true; b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (x) {} };
+    const off = () => { touch[k] = false; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('lostpointercapture', off);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  });
+  ovBtn.addEventListener('click', onAction);
+
+  // finger steering: drag anywhere on the road, the car follows the finger
+  let drag = null;
+  const roadEl = document.querySelector('.road');
+  roadEl.addEventListener('pointerdown', e => {
+    if (state !== 'play' || e.target.closest('.overlay')) return;
+    const r = roadEl.getBoundingClientRect();
+    drag = { id: e.pointerId, sx: e.clientX, px: P.x, k: W / r.width };
+    try { roadEl.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  roadEl.addEventListener('pointermove', e => {
+    if (drag && e.pointerId === drag.id) drag.tx = drag.px + (e.clientX - drag.sx) * drag.k;
+  });
+  const endDrag = e => { if (drag && e.pointerId === drag.id) drag = null; };
+  roadEl.addEventListener('pointerup', endDrag);
+  roadEl.addEventListener('pointercancel', endDrag);
+  roadEl.addEventListener('contextmenu', e => e.preventDefault());
+  if (window.matchMedia('(hover: none)').matches) {
+    ovText.textContent = 'Веди пальцем по дороге или жми кнопки. Чем ближе проедешь к машине, тем больше очков.';
+  }
+
+  // demo traffic behind the start screen
+  reset();
+  for (let i = 0; i < 240; i++) updateWorld(1 / 30, false);
+  dist = 0;
+  requestAnimationFrame(t => { last = t; frame(t); });
+})();
+</script>
+
+</body></html>

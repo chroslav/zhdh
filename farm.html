@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Моя ферма</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#1b2a1b;font-family:system-ui,-apple-system,sans-serif;color:#fff;overflow:hidden;touch-action:none}
+#app{display:flex;flex-direction:column;height:100%}
+#bar{display:flex;align-items:center;gap:8px;padding:4px 8px;background:#2b3a2b;font-size:13px}
+#hud{display:flex;flex-wrap:wrap;gap:2px 12px;flex:1}
+#hud span{white-space:nowrap}
+#menuBtn{background:#44603f;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:16px}
+#stage{flex:1;position:relative;min-height:0;display:flex;align-items:center;justify-content:center}
+canvas{display:block}
+#toast{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);padding:6px 12px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center;z-index:9}
+#rot{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:4px 10px;border-radius:10px;font-size:12px;display:none;z-index:8}
+#joy{position:absolute;left:14px;bottom:14px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.4);z-index:4;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.55);border:2px solid rgba(255,255,255,.85);transform:translate(-50%,-50%);pointer-events:none}
+.modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:5}
+.modal.show{display:flex}
+.box{background:#f4ead2;color:#3b2a14;border-radius:14px;padding:12px;width:min(94%,520px);max-height:96%;overflow:auto;font-size:15px}
+.top{display:flex;justify-content:space-between;margin-bottom:6px;font-size:17px}
+.tabs{display:flex;gap:6px;margin-bottom:6px}
+.tabs button{flex:1;padding:8px;border:0;border-radius:8px;background:#d9c9a0;color:#3b2a14;font-size:15px}
+.tabs button.on{background:#4f8a3a;color:#fff}
+.row{display:flex;justify-content:space-between;align-items:center;padding:6px 2px;border-bottom:1px solid #dccca4;gap:6px}
+.row .l{flex:1}
+.b{background:#4f8a3a;color:#fff;border:0;border-radius:8px;padding:8px 10px;font-size:14px;margin-left:4px}
+.b.red{background:#b0412e}
+.b.grey{background:#999}
+.b:disabled{opacity:.4}
+.big{width:100%;margin-top:10px;padding:10px;font-size:16px;margin-left:0}
+.note{font-size:13px;opacity:.8;margin:6px 0}
+</style></head>
+<body>
+<div id="app">
+ <div id="bar"><div id="hud"></div><button id="menuBtn" data-a="menu">☰</button></div>
+ <div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="toast"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="rot">↻ Поверните телефон горизонтально</div>
+  <div class="modal" id="market"><div class="box" id="marketBox"></div></div>
+  <div class="modal" id="upg"><div class="box" id="upgBox"></div></div>
+  <div class="modal" id="conf"><div class="box" id="confBox"></div></div>
+  <div class="modal" id="help"><div class="box">
+   <div class="top"><b>🌾 Моя ферма</b></div>
+   <div class="note" style="font-size:14px;opacity:1">
+   • Нажимайте на землю — персонаж идёт туда.<br>
+   • Нажмите на дерево — рубить. Брёвна (до 5) несите в здание — они пойдут на улучшение фермы (верстак).<br>
+   • В здании: 🛏 кровать (спать после 21:00), 🖥 компьютер (магазин), 🌾 мешок с кормом, 🔨 верстак (улучшение).<br>
+   • Животных кормите утром и вечером: возьмите корм в мешке и нажмите на животное.<br>
+   • 🥛 Корова/коза: нажмите на неё — ведро молока (1 раз в день).<br>
+   • 🥚 Курица/гусь: просто подойдите.<br>
+   • 🧶 Овца: нужны ножницы (купить на компьютере).<br>
+   • 🥩 Мясо: нажмите на животное дважды и подтвердите — оно исчезнет.<br>
+   • Игровой день = 3 минуты. Продукты продаются на компьютере.<br>
+   • Джойстик слева внизу — ходьба (нажатие на землю тоже работает). ПК: стрелки или WASD.</div>
+   <button class="b big" data-a="helpOk">Играть</button></div></div>
+ </div>
+</div>
+<script>
+'use strict';
+const W=960,H=540,DAY=180,EVE=0.458,PX=330,PY=80;
+const TYPES={
+ chicken:{n:'Курица',e:'🐔',price:15,meat:1,prod:'egg',size:26},
+ goose:{n:'Гусь',e:'🦢',price:30,meat:1,prod:'gegg',size:28},
+ sheep:{n:'Овца',e:'🐑',price:50,meat:2,prod:'wool',size:30},
+ goat:{n:'Коза',e:'🐐',price:60,meat:2,prod:'milk',size:30},
+ pig:{n:'Свинья',e:'🐖',price:80,meat:4,prod:null,size:32},
+ cow:{n:'Корова',e:'🐄',price:120,meat:5,prod:'milk',size:36}
+};
+const ITEMS={
+ milk:{n:'Молоко',e:'🥛',p:12},egg:{n:'Яйцо',e:'🥚',p:4},gegg:{n:'Гусиное яйцо',e:'🥚',p:7},
+ meat:{n:'Мясо',e:'🥩',p:20},wool:{n:'Шерсть',e:'🧶',p:22}
+};
+const LV=[{w:300,h:180,cap:6,cost:0},{w:380,h:200,cap:10,cost:6},{w:460,h:230,cap:15,cost:12},{w:540,h:260,cap:21,cost:20},{w:600,h:290,cap:28,cost:30}];
+const SHEARS=40, FEED_PRICE=1;
+
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let G,scene='out',tab='buy',pendingMeat=null,toastTimer=0,saveT=0,hudT=0,time=0,tapTimer=null,lastTap={a:null,time:0};
+const P={x:150,y:285,task:null,chop:0,chopping:false};
+const keys={};
+
+function treePos(i){return {x:55+i*65+((i*37)%20),y:425+(i%3)*38};}
+function newGame(){
+ G={money:30,day:1,t:0,lvl:0,woodStock:0,feedStock:6,shears:false,
+  inv:{milk:0,egg:0,gegg:0,meat:0,wool:0},carryWood:0,carryFeed:0,animals:[],trees:[]};
+ for(let i=0;i<14;i++){const p=treePos(i);G.trees.push({x:p.x,y:p.y,hp:3,regrow:0});}
+ addAnimal('chicken',true);addAnimal('chicken',true);
+}
+function save(){try{localStorage.setItem('farm_v1',JSON.stringify(G));}catch(e){}}
+function load(){try{const s=localStorage.getItem('farm_v1');if(s){G=JSON.parse(s);return true;}}catch(e){}return false;}
+
+const pen=()=>LV[G.lvl];
+const phaseIdx=()=>G.day*2+(G.t>=EVE?1:0);
+const okFed=a=>a.fed>=phaseIdx();
+function addAnimal(type,free){
+ const pn=pen();
+ const x=PX+30+Math.random()*(pn.w-60),y=PY+30+Math.random()*(pn.h-60);
+ G.animals.push({type,x,y,tx:x,ty:y,wait:Math.random()*2,fed:phaseIdx()-(free?0:1),lm:0,le:0,ls:-5});
+}
+function eggReady(a){const T=TYPES[a.type];return (T.prod==='egg'||T.prod==='gegg')&&okFed(a)&&a.le<G.day;}
+function milkReady(a){return TYPES[a.type].prod==='milk'&&okFed(a)&&a.lm<G.day;}
+function woolReady(a){return TYPES[a.type].prod==='wool'&&okFed(a)&&G.day-a.ls>=2;}
+
+function toast(msg){
+ const t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>t.style.opacity=0,2000);
+}
+const pad=n=>String(n).padStart(2,'0');
+function hud(){
+ const c=(6+G.t*24)%24,hh=Math.floor(c),mm=Math.floor((c-hh)*6)*10;
+ const hungry=G.animals.filter(a=>!okFed(a)).length;
+ $('hud').innerHTML=`<span>💰 ${G.money}</span><span>${c>=6&&c<19?'☀️':'🌙'} День ${G.day}, ${pad(hh)}:${pad(mm)}</span>`+
+ `<span>${G.t<EVE?'🌅 Утро':'🌇 Вечер'} · голодных: ${hungry}</span>`+
+ `<span>🪵 ${G.carryWood}/5 (склад ${G.woodStock})</span><span>🌾 ${G.carryFeed}/10</span>`+
+ `<span>🥛${G.inv.milk} 🥚${G.inv.egg+G.inv.gegg} 🥩${G.inv.meat} 🧶${G.inv.wool}${G.shears?' ✂️':''}</span>`;
+}
+
+/* ---------- модальные окна ---------- */
+const anyModal=()=>document.querySelector('.modal.show')!==null;
+function openModal(id){$(id).classList.add('show');}
+function closeModals(){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('show'));}
+function renderMarket(){
+ let h=`<div class="top"><b>🖥 Маркетплейс</b><span>💰 ${G.money}</span></div>`+
+ `<div class="tabs"><button data-a="tab" data-v="buy" class="${tab==='buy'?'on':''}">Купить</button>`+
+ `<button data-a="tab" data-v="sell" class="${tab==='sell'?'on':''}">Продать</button></div>`;
+ if(tab==='buy'){
+  h+=`<div class="note">Животных: ${G.animals.length}/${pen().cap} · Корм на складе: ${G.feedStock}</div>`;
+  for(const k in TYPES){const T=TYPES[k];
+   h+=`<div class="row"><span class="l">${T.e} ${T.n}</span><span>💰${T.price}</span><button class="b" data-a="buyA" data-v="${k}" ${G.money<T.price?'disabled':''}>Купить</button></div>`;}
+  h+=`<div class="row"><span class="l">🌾 Корм (${FEED_PRICE}💰/порция)</span><span>`+
+   [1,5,10].map(n=>`<button class="b" data-a="buyF" data-v="${n}" ${G.money<n*FEED_PRICE?'disabled':''}>×${n}</button>`).join('')+`</span></div>`;
+  h+=`<div class="row"><span class="l">✂️ Ножницы</span><span>💰${SHEARS}</span>`+
+   (G.shears?`<button class="b grey" disabled>Куплено</button>`:`<button class="b" data-a="buyS" ${G.money<SHEARS?'disabled':''}>Купить</button>`)+`</div>`;
+ }else{
+  let total=0,any=false;
+  for(const k in ITEMS){const n=G.inv[k];if(n<=0)continue;any=true;total+=n*ITEMS[k].p;
+   h+=`<div class="row"><span class="l">${ITEMS[k].e} ${ITEMS[k].n} ×${n}</span><span>💰${ITEMS[k].p}</span>`+
+    `<button class="b" data-a="sell1" data-v="${k}">1</button><button class="b" data-a="sellAll" data-v="${k}">Все</button></div>`;}
+  if(!any)h+=`<div class="note">Нечего продавать. Соберите молоко, яйца, шерсть или мясо.</div>`;
+  else h+=`<button class="b big" data-a="sellEverything">Продать всё (+${total}💰)</button>`;
+ }
+ h+=`<button class="b big red" data-a="close">Закрыть</button>`;
+ $('marketBox').innerHTML=h;
+}
+function renderUpg(){
+ const next=LV[G.lvl+1];let h=`<div class="top"><b>🔨 Верстак</b><span>Ферма: ур. ${G.lvl+1}</span></div>`;
+ h+=`<div class="note" style="font-size:15px;opacity:1">Загон сейчас: до ${pen().cap} животных.</div>`;
+ if(!next)h+=`<div class="note">Максимальный уровень достигнут!</div>`;
+ else h+=`<div class="note" style="font-size:15px;opacity:1">Следующий уровень: загон больше, вместимость ${next.cap}.<br>Нужно дерева: <b>${G.woodStock}/${next.cost}</b> 🪵</div>`+
+  `<button class="b big" data-a="upgrade" ${G.woodStock<next.cost?'disabled':''}>Улучшить ферму</button>`;
+ h+=`<button class="b big red" data-a="close">Закрыть</button>`;
+ $('upgBox').innerHTML=h;
+}
+function askMeat(a){
+ pendingMeat=a;const T=TYPES[a.type];
+ P.task=null;
+ $('confBox').innerHTML=`<div class="top"><b>${T.e} ${T.n}</b></div><div style="font-size:16px;margin:8px 0">Забрать мясо? Животное исчезнет.<br>Вы получите ${T.meat} 🥩</div>`+
+  `<div style="display:flex;gap:8px"><button class="b big red" data-a="meatYes">Да, забрать</button><button class="b big grey" data-a="close">Нет</button></div>`;
+ openModal('conf');
+}
+function act(a,v){
+ switch(a){
+  case 'tab':tab=v;renderMarket();break;
+  case 'buyA':{const T=TYPES[v];
+   if(G.animals.length>=pen().cap){toast('Загон полон — улучшите ферму');break;}
+   if(G.money<T.price)break;G.money-=T.price;addAnimal(v,false);toast(T.e+' '+T.n+' куплена(-о)');renderMarket();break;}
+  case 'buyF':{const n=+v;if(G.money<n*FEED_PRICE)break;G.money-=n*FEED_PRICE;G.feedStock+=n;toast('+'+n+' корма на складе');renderMarket();break;}
+  case 'buyS':if(G.money>=SHEARS){G.money-=SHEARS;G.shears=true;toast('✂️ Ножницы куплены');renderMarket();}break;
+  case 'sell1':if(G.inv[v]>0){G.inv[v]--;G.money+=ITEMS[v].p;renderMarket();}break;
+  case 'sellAll':{G.money+=G.inv[v]*ITEMS[v].p;G.inv[v]=0;renderMarket();break;}
+  case 'sellEverything':{for(const k in ITEMS){G.money+=G.inv[k]*ITEMS[k].p;G.inv[k]=0;}renderMarket();break;}
+  case 'upgrade':{const nx=LV[G.lvl+1];if(nx&&G.woodStock>=nx.cost){G.woodStock-=nx.cost;G.lvl++;toast('🎉 Ферма улучшена! Вместимость: '+nx.cap);renderUpg();}break;}
+  case 'meatYes':{const a2=pendingMeat;if(a2){const i=G.animals.indexOf(a2);if(i>=0){G.animals.splice(i,1);G.inv.meat+=TYPES[a2.type].meat;toast('+'+TYPES[a2.type].meat+' 🥩 мясо');}}pendingMeat=null;closeModals();save();break;}
+  case 'close':pendingMeat=null;closeModals();save();break;
+  case 'helpOk':closeModals();try{localStorage.setItem('farm_help','1');}catch(e){}break;
+  case 'menu':if(confirm('Начать новую игру? Прогресс будет стёрт.')){newGame();scene='out';P.x=150;P.y=285;P.task=null;save();}break;
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act(b.dataset.a,b.dataset.v);});
+
+/* ---------- действия ---------- */
+function animalAction(a){
+ const T=TYPES[a.type];
+ if(!okFed(a)){
+  if(G.carryFeed>0){G.carryFeed--;a.fed=phaseIdx();toast(T.e+' накормлено ('+(G.t<EVE?'утро':'вечер')+')');}
+  else toast('Нужен корм: возьмите в мешке в здании');
+  return;
+ }
+ if(milkReady(a)){a.lm=G.day;G.inv.milk++;toast('+1 🥛 ведро молока');return;}
+ if(T.prod==='wool'&&G.day-a.ls>=2){
+  if(!G.shears){toast('Нужны ножницы — купите на компьютере');return;}
+  a.ls=G.day;G.inv.wool++;toast('+1 🧶 шерсть');return;}
+ if(eggReady(a)){collectEgg(a);return;}
+ toast(T.n+' сыта. Нажмите дважды, чтобы забрать мясо');
+}
+function collectEgg(a){
+ const T=TYPES[a.type];a.le=G.day;G.inv[T.prod]++;toast('+1 🥚 '+ITEMS[T.prod].n.toLowerCase());
+}
+function enterBuilding(){
+ scene='in';P.x=480;P.y=455;P.task=null;
+ if(G.carryWood>0){G.woodStock+=G.carryWood;toast('+'+G.carryWood+' 🪵 на склад фермы');G.carryWood=0;}
+}
+function leaveBuilding(){scene='out';P.x=150;P.y=285;P.task=null;}
+function sleep(){
+ const c=(6+G.t*24)%24;
+ if(c<21&&c>=6){toast('Спать можно после 21:00');return;}
+ G.day++;G.t=0;toast('🌅 Доброе утро! День '+G.day);save();
+}
+function takeFeed(){
+ const need=10-G.carryFeed;
+ if(need<=0){toast('Руки полны корма (10/10)');return;}
+ if(G.feedStock<=0){toast('Корм закончился — купите на компьютере');return;}
+ const n=Math.min(need,G.feedStock);G.feedStock-=n;G.carryFeed+=n;toast('Взято корма: '+n+' (на складе '+G.feedStock+')');
+}
+function perform(t,dt){
+ switch(t.kind){
+  case 'move':P.task=null;break;
+  case 'tree':{
+   const tr=t.ref;if(tr.hp<=0){P.task=null;break;}
+   if(G.carryWood>=5){toast('Руки заняты: отнесите брёвна в здание');P.task=null;break;}
+   P.chopping=true;P.chop-=dt;
+   if(P.chop<=0){P.chop=0.5;tr.hp--;
+    if(tr.hp<=0){G.carryWood++;tr.regrow=60;toast('+1 🪵 бревно ('+G.carryWood+'/5)');P.task=null;}}
+   break;}
+  case 'animal':animalAction(t.ref);P.task=null;break;
+  case 'door':enterBuilding();break;
+  case 'exit':leaveBuilding();break;
+  case 'bed':P.task=null;sleep();break;
+  case 'pc':P.task=null;tab='buy';renderMarket();openModal('market');break;
+  case 'bin':P.task=null;takeFeed();break;
+  case 'bench':P.task=null;
+   if(G.carryWood>0){G.woodStock+=G.carryWood;G.carryWood=0;}
+   renderUpg();openModal('upg');break;
+ }
+}
+function taskPos(t){
+ if(t.kind==='tree')return {x:t.ref.x,y:t.ref.y+12};
+ if(t.ref)return t.ref;
+ return t;
+}
+
+/* ---------- ввод ---------- */
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+function tapAnimal(a){
+ const now=performance.now();
+ if(lastTap.a===a&&now-lastTap.time<400){clearTimeout(tapTimer);lastTap={a:null,time:0};askMeat(a);return;}
+ lastTap={a,time:now};clearTimeout(tapTimer);
+ tapTimer=setTimeout(()=>{P.task={kind:'animal',ref:a,reach:34};},280);
+}
+cv.addEventListener('pointerdown',e=>{
+ if(anyModal())return;
+ e.preventDefault();
+ const r=cv.getBoundingClientRect();
+ const x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
+ if(scene==='out'){
+  for(let i=G.animals.length-1;i>=0;i--){const a=G.animals[i];
+   if(Math.abs(x-a.x)<26&&Math.abs(y-(a.y-10))<26){tapAnimal(a);return;}}
+  clearTimeout(tapTimer);
+  for(const t of G.trees){
+   if(t.hp>0&&Math.abs(x-t.x)<30&&y>t.y-75&&y<t.y+12){P.task={kind:'tree',ref:t,reach:30};P.chop=0.2;return;}}
+  if(x>25&&x<275&&y>40&&y<240){P.task={kind:'door',x:150,y:245,reach:20};return;}
+  P.task={kind:'move',x:Math.max(20,Math.min(940,x)),y:Math.max(40,Math.min(520,y)),reach:5};
+ }else{
+  const hit=(rx,ry,rw,rh)=>x>=rx&&x<=rx+rw&&y>=ry&&y<=ry+rh;
+  if(hit(50,130,150,140))P.task={kind:'bed',x:125,y:240,reach:55};
+  else if(hit(380,70,160,140))P.task={kind:'pc',x:460,y:190,reach:55};
+  else if(hit(760,140,120,130))P.task={kind:'bin',x:820,y:250,reach:55};
+  else if(hit(730,360,170,100))P.task={kind:'bench',x:815,y:420,reach:55};
+  else if(hit(420,470,120,70))P.task={kind:'exit',x:480,y:505,reach:30};
+  else P.task={kind:'move',x:Math.max(40,Math.min(920,x)),y:Math.max(140,Math.min(510,y)),reach:5};
+ }
+});
+
+/* ---------- джойстик ---------- */
+const joy={x:0,y:0,on:false,id:null};
+const jEl=$('joy'),kEl=$('knob');
+function joyMove(e){
+ const r=jEl.getBoundingClientRect(),R=r.width/2;
+ let dx=e.clientX-(r.left+R),dy=e.clientY-(r.top+R);
+ const l=Math.hypot(dx,dy),m=R*0.6;
+ if(l>m){dx=dx/l*m;dy=dy/l*m;}
+ joy.x=dx/m;joy.y=dy/m;
+ kEl.style.transform='translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px))';
+}
+function joyEnd(e){
+ if(e.pointerId!==joy.id)return;
+ joy.on=false;joy.x=0;joy.y=0;kEl.style.transform='translate(-50%,-50%)';
+}
+jEl.addEventListener('pointerdown',e=>{e.preventDefault();joy.on=true;joy.id=e.pointerId;try{jEl.setPointerCapture(e.pointerId);}catch(_){}joyMove(e);});
+jEl.addEventListener('pointermove',e=>{if(joy.on&&e.pointerId===joy.id)joyMove(e);});
+jEl.addEventListener('pointerup',joyEnd);
+jEl.addEventListener('pointercancel',joyEnd);
+
+/* ---------- обновление ---------- */
+function movePlayer(dt){
+ P.chopping=false;
+ const sp=150;let dx=0,dy=0;
+ if(keys['arrowleft']||keys['a'])dx--;if(keys['arrowright']||keys['d'])dx++;
+ if(keys['arrowup']||keys['w'])dy--;if(keys['arrowdown']||keys['s'])dy++;
+ if(joy.on&&(Math.abs(joy.x)>0.12||Math.abs(joy.y)>0.12)){P.task=null;P.x+=joy.x*sp*dt;P.y+=joy.y*sp*dt;}
+ else if(dx||dy){P.task=null;const l=Math.hypot(dx,dy);P.x+=dx/l*sp*dt;P.y+=dy/l*sp*dt;}
+ else if(P.task){
+  const t=P.task,pos=taskPos(t),d=Math.hypot(pos.x-P.x,pos.y-P.y),reach=t.reach||5;
+  if(d>reach){const st=Math.min(sp*dt,d);P.x+=(pos.x-P.x)/d*st;P.y+=(pos.y-P.y)/d*st;}
+  else perform(t,dt);
+ }
+ if(scene==='out'){P.x=Math.max(20,Math.min(940,P.x));P.y=Math.max(40,Math.min(520,P.y));}
+ else{P.x=Math.max(40,Math.min(920,P.x));P.y=Math.max(140,Math.min(510,P.y));}
+}
+function update(dt){
+ time+=dt;
+ G.t+=dt/DAY;
+ if(G.t>=1){G.t-=1;G.day++;toast('🌅 Новый день '+G.day);}
+ for(const t of G.trees)if(t.hp<=0){t.regrow-=dt;if(t.regrow<=0)t.hp=3;}
+ const pn=pen();
+ for(const a of G.animals){
+  if(a.wait>0){a.wait-=dt;continue;}
+  const dx=a.tx-a.x,dy=a.ty-a.y,d=Math.hypot(dx,dy);
+  if(d<3){a.wait=1+Math.random()*4;a.tx=PX+25+Math.random()*(pn.w-50);a.ty=PY+25+Math.random()*(pn.h-50);}
+  else{const sp=a.type==='cow'?18:26;a.x+=dx/d*sp*dt;a.y+=dy/d*sp*dt;}
+ }
+ movePlayer(dt);
+ if(scene==='out')for(const a of G.animals)if(eggReady(a)&&Math.hypot(a.x-P.x,a.y-P.y)<38)collectEgg(a);
+ saveT+=dt;if(saveT>5){saveT=0;save();}
+ hudT+=dt;if(hudT>0.2){hudT=0;hud();}
+}
+
+/* ---------- рисование ---------- */
+function em(e,x,y,s){ctx.font=s+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(e,x,y);}
+function label(t,x,y){ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillText(t,x+1,y+1);ctx.fillStyle='#fff';ctx.fillText(t,x,y);}
+function drawPlayer(){
+ ctx.globalAlpha=1;ctx.fillStyle='#3b6b2c';ctx.beginPath();ctx.ellipse(P.x,P.y,14,5,0,0,7);ctx.fill();
+ em('🧑‍🌾',P.x,P.y-16,36);
+ if(G.carryWood>0){em('🪵',P.x+18,P.y-4,18);label(G.carryWood,P.x+30,P.y+4);}
+ if(P.chopping)em('🪓',P.x+22,P.y-24+Math.sin(time*18)*6,20);
+}
+function drawHouse(){
+ ctx.fillStyle=['#c9a26b','#d3b07c','#d9bf90','#e0c8a0','#e8d4b0'][G.lvl];ctx.fillRect(40,110,220,125);
+ ctx.fillStyle='#8b3a2b';ctx.beginPath();ctx.moveTo(25,115);ctx.lineTo(150,40);ctx.lineTo(275,115);ctx.closePath();ctx.fill();
+ if(G.lvl>=2){ctx.fillStyle='#7a7a7a';ctx.fillRect(215,50,20,40);}
+ ctx.fillStyle='#5a3a1c';ctx.fillRect(128,170,44,65);
+ ctx.fillStyle='#e8c14a';ctx.beginPath();ctx.arc(164,205,3,0,7);ctx.fill();
+ ctx.fillStyle='#bfe3f5';ctx.fillRect(65,140,40,40);ctx.fillRect(195,140,40,40);
+ ctx.strokeStyle='#5a3a1c';ctx.lineWidth=3;ctx.strokeRect(65,140,40,40);ctx.strokeRect(195,140,40,40);
+ label('Ферма ур.'+(G.lvl+1),150,98);
+}
+function drawPen(){
+ const {w,h}=pen();
+ ctx.fillStyle='#8fbf62';ctx.fillRect(PX,PY,w,h);
+ ctx.fillStyle='rgba(190,160,70,.28)';
+ for(let i=0;i<60;i++){ctx.fillRect(PX+((i*97)%(w-8)),PY+((i*53)%(h-8)),8,3);}
+ ctx.strokeStyle='#6b4423';ctx.lineWidth=4;ctx.strokeRect(PX,PY,w,h);
+ ctx.lineWidth=2;ctx.strokeRect(PX,PY+8,w,h-16);
+ ctx.fillStyle='#5a3a1c';
+ for(let x=PX;x<=PX+w;x+=30){ctx.fillRect(x-3,PY-8,6,16);ctx.fillRect(x-3,PY+h-8,6,16);}
+ for(let y=PY;y<=PY+h;y+=30){ctx.fillRect(PX-8,y-3,16,6);ctx.fillRect(PX+w-8,y-3,16,6);}
+}
+function drawOut(){
+ ctx.fillStyle='#5f9f48';ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='rgba(40,90,30,.22)';
+ for(let i=0;i<40;i++){ctx.beginPath();ctx.ellipse((i*173)%W,(i*97)%H,22,8,0,0,7);ctx.fill();}
+ ctx.fillStyle='#c9b27a';ctx.fillRect(130,235,40,170);
+ drawHouse();drawPen();
+ for(const t of G.trees)if(t.hp<=0){ctx.fillStyle='#7a5230';ctx.beginPath();ctx.ellipse(t.x,t.y,12,6,0,0,7);ctx.fill();}
+ const list=[];
+ for(const t of G.trees)if(t.hp>0)list.push({y:t.y,f:()=>{
+  ctx.fillStyle='rgba(0,0,0,.2)';ctx.beginPath();ctx.ellipse(t.x,t.y,18,6,0,0,7);ctx.fill();
+  em(t.hp<3?'🌲':'🌳',t.x,t.y-26,60);
+  if(t.hp<3){ctx.fillStyle='#fff';ctx.fillRect(t.x-14,t.y-70,28,4);ctx.fillStyle='#c0392b';ctx.fillRect(t.x-14,t.y-70,28*t.hp/3,4);}}});
+ for(const a of G.animals)list.push({y:a.y,f:()=>{
+  const T=TYPES[a.type];
+  ctx.globalAlpha=1;ctx.fillStyle='#3b6b2c';ctx.beginPath();ctx.ellipse(a.x,a.y,T.size*.45,5,0,0,7);ctx.fill();
+  em(T.e,a.x,a.y-T.size*.4,T.size+6);
+  let ic=null;
+  if(!okFed(a))ic='🍽';else if(milkReady(a))ic='🥛';else if(eggReady(a))ic='🥚';else if(woolReady(a))ic=G.shears?'✂️':'🧶';
+  if(ic){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(a.x,a.y-T.size-12,11,0,7);ctx.fill();ctx.strokeStyle='#6b4423';ctx.lineWidth=2;ctx.stroke();em(ic,a.x,a.y-T.size-12,15);}
+ }});
+ list.push({y:P.y,f:drawPlayer});
+ list.sort((p,q)=>p.y-q.y);for(const o of list)o.f();
+ const c=(6+G.t*24)%24;
+ let al=0;if(c>=21||c<5)al=.5;else if(c>=19)al=(c-19)/2*.5;else if(c<7)al=(7-c)/2*.5;
+ if(al>0){ctx.fillStyle='rgba(10,20,60,'+al+')';ctx.fillRect(0,0,W,H);}
+}
+function drawIn(){
+ ctx.fillStyle='#8a6a43';ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(0,0,0,.15)';ctx.lineWidth=2;
+ for(let y=120;y<H;y+=36){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+ ctx.fillStyle='#d8c6a0';ctx.fillRect(0,0,W,120);
+ ctx.fillStyle='#a88a5a';ctx.fillRect(0,112,W,10);
+ // кровать
+ ctx.fillStyle='#6b4423';ctx.fillRect(50,140,150,120);
+ ctx.fillStyle='#c0392b';ctx.fillRect(60,175,130,75);
+ ctx.fillStyle='#fff';ctx.fillRect(62,148,52,26);
+ label('Кровать',125,285);
+ // компьютер
+ ctx.fillStyle='#222';ctx.fillRect(420,45,90,62);
+ ctx.fillStyle='#7fe0d0';ctx.fillRect(427,52,76,46);
+ ctx.fillStyle='#5a3a1c';ctx.fillRect(390,120,140,50);
+ ctx.fillStyle='#444';ctx.fillRect(425,128,70,16);
+ label('Компьютер',460,195);
+ // корм
+ ctx.fillStyle='#d6b36a';ctx.beginPath();ctx.roundRect?ctx.roundRect(770,150,100,100,14):ctx.rect(770,150,100,100);ctx.fill();
+ em('🌾',820,200,48);label('Корм: '+G.feedStock,820,265);
+ // верстак
+ ctx.fillStyle='#7a5230';ctx.fillRect(740,370,160,70);ctx.fillStyle='#5a3a1c';ctx.fillRect(750,440,14,24);ctx.fillRect(876,440,14,24);
+ em('🔨',790,395,30);em('🪵',850,395,30);label('Верстак · дерево: '+G.woodStock,820,462);
+ // дверь
+ ctx.fillStyle='#5a3a1c';ctx.fillRect(425,485,110,55);label('Выход',480,515);
+ drawPlayer();
+}
+function draw(){
+ ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);
+ if(scene==='out')drawOut();else drawIn();
+}
+
+/* ---------- запуск ---------- */
+function resize(){
+ const st=$('stage').getBoundingClientRect();
+ const s=Math.min(st.width/W,st.height/H),d=window.devicePixelRatio||1;
+ cv.style.width=W*s+'px';cv.style.height=H*s+'px';
+ cv.width=Math.max(1,Math.round(W*s*d));cv.height=Math.max(1,Math.round(H*s*d));
+ $('rot').style.display=innerHeight>innerWidth?'block':'none';
+}
+addEventListener('resize',resize);
+addEventListener('pagehide',save);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
+if(!load())newGame();
+resize();hud();
+{let seen=false;try{seen=!!localStorage.getItem('farm_help');}catch(e){}if(!seen)openModal('help');}
+let last=performance.now();
+function loop(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(!anyModal())update(dt);
+ draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body></html>
